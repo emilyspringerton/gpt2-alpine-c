@@ -1,5 +1,10 @@
 # gpt2-alpine-c Changelog
 
+## 2026-08-28
+
+- Added /sarena/ broker route for SARENA_NOTEBOOK's new static frontend. commit b5658b7. (sess-20260825-1938-f6bd411e)
+
+
 ## 2026-08-25
 
 - added auto-release CI job (PITVIPER pattern): real, non-prerelease GitHub release with Linux+Windows gpt2_run binaries (sess-20260825-1938-f6bd411e)
