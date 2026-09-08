@@ -1,5 +1,10 @@
 # gpt2-alpine-c Changelog
 
+## 2026-09-08
+
+- Added --cot-augment format-level chain-of-thought augmentation to prime_directive_dataset.py (rationale distillation via Claude, honest scope -- not claiming GPT-2-small gains general reasoning). Live-tested up to a real, external ANTHROPIC_API_KEY credit-balance blocker. (sess-20260905-0720-ec33e7c5)
+
+
 ## 2026-08-28
 
 - Added /sarena/ broker route for SARENA_NOTEBOOK's new static frontend. commit b5658b7. (sess-20260825-1938-f6bd411e)
