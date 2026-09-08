@@ -51,6 +51,16 @@ python3 scripts/prime_directive_dataset.py \
   --emily-root /home/fatbaby/EMILY \
   --output /tmp/emily-corpus.jsonl
 
+# 1a. Optional: format-level chain-of-thought augmentation (--mode instruct only).
+# Asks Claude (ANTHROPIC_API_KEY) for a short rationale on a sample of prompt/completion
+# pairs, teaching the fine-tune to emit reasoning-then-answer for in-distribution prompts.
+# NOT claimed general reasoning -- GPT-2-small is well below the scale where that emerges;
+# see cot_augmented_records's own doc comment in prime_directive_dataset.py.
+python3 scripts/prime_directive_dataset.py \
+  --emily-root /home/fatbaby/EMILY --mode instruct \
+  --output /tmp/emily-corpus.jsonl \
+  --cot-augment --cot-fraction 0.05
+
 # 2. Upload corpus to Drive via IDUNA
 IDUNA_BASE_URL=http://localhost:8080 \
 IDUNA_AGENT_NAME=EMILY-TRAINING \

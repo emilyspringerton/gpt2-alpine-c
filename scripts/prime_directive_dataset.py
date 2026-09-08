@@ -22,6 +22,8 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -935,6 +937,147 @@ def towerprint_augmented_records(
     return augmented
 
 
+# Default fraction of the corpus to augment with chain-of-thought rationale
+# pairs. Founder, real-time: "can we add chain of thought to our gpt 2? I
+# know it's a bit of a stretch." Real, honest framing (see this thread's own
+# scoping): GPT-2-small (~124M params) is well below the scale where
+# multi-step reasoning emerges on its own -- real CoT gains in the
+# literature show up at 100B+ params. What's actually being taught here is
+# FORMAT: a stronger model (Claude, via the real Anthropic API) generates a
+# short rationale bridging {prompt} -> {completion} for a sample of the
+# existing corpus, and the fine-tune learns to *emit* that reasoning-then-
+# answer shape for in-distribution prompts -- the same "rationalization"
+# distillation technique the STaR line of work uses when you don't have
+# real reasoning traces, applied narrowly to Emily's own golden-doc/backlog
+# domain rather than claimed as general reasoning capability. Same
+# "decide the fraction, don't default to 100%" judgment as
+# DEFAULT_TOWERPRINT_FRACTION above, and the same real cost reason it's
+# capped low: unlike towerprint (a local, free CLI), this makes one real
+# Anthropic API call per augmented record.
+DEFAULT_COT_FRACTION = 0.05
+
+# Cheap, fast model for this -- generating a short rationale for a training
+# example doesn't need a frontier model, and this runs one call per
+# augmented record (potentially dozens to low hundreds).
+DEFAULT_COT_MODEL = "claude-haiku-4-5-20251001"
+
+# Same real reason TOWERPRINT_INPUT_CHARS caps input size: keep each API
+# call's prompt small and each augmented pair a compact, digestible example.
+COT_INPUT_CHARS = 1200
+COT_RATIONALE_MAX_TOKENS = 200
+
+
+def _anthropic_messages_call(system: str, user: str, model: str, max_tokens: int, api_key: str,
+                              verbose: bool = False) -> str | None:
+    """Minimal, dependency-free Anthropic Messages API call via urllib --
+    matches drive_sync.py's own established "urllib, no requests" convention
+    in this repo. Returns the response text, or None on any failure (network,
+    timeout, non-200, malformed body) -- callers skip that one record rather
+    than fail the whole augmentation pass, same as towerprint_augmented_records.
+    In verbose mode, prints the real error body on the FIRST failure only (a
+    bad API key or an empty credit balance fails every single call in a run
+    identically -- printing it once is enough to diagnose, repeating it once
+    per skipped record would just be noise).
+    """
+    body = json.dumps({
+        "model": model,
+        "max_tokens": max_tokens,
+        "system": system,
+        "messages": [{"role": "user", "content": user}],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=body,
+        headers={
+            "content-type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if verbose and not _anthropic_messages_call._warned:
+            print(f"  cot-augment: Anthropic API HTTP {e.code}: {e.read().decode(errors='replace')}", file=sys.stderr)
+            _anthropic_messages_call._warned = True
+        return None
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        if verbose and not _anthropic_messages_call._warned:
+            print(f"  cot-augment: Anthropic API call failed: {e}", file=sys.stderr)
+            _anthropic_messages_call._warned = True
+        return None
+    try:
+        return payload["content"][0]["text"].strip()
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+_anthropic_messages_call._warned = False
+
+
+def cot_augmented_records(
+    records: list[dict],
+    fraction: float,
+    model: str,
+    verbose: bool,
+) -> list[dict]:
+    """Founder real-time (2026-09-08): format-level chain-of-thought
+    augmentation. For a sample of the corpus's existing {prompt, completion}
+    pairs, ask Claude for a short rationale plausibly bridging the two, then
+    emit a new pair teaching the fine-tune to produce that reasoning-then-
+    answer shape. See this function's own header comment above
+    (DEFAULT_COT_FRACTION) for the real, honest scope: this is NOT claiming
+    GPT-2-small gains general reasoning ability, only that it can learn to
+    emit a structured rationale for prompts resembling its own training
+    distribution.
+
+    Skips {text}-only (language-modeling-mode) records -- there's no
+    prompt/completion split to rationalize, and skips any record whose API
+    call fails (network/timeout/malformed response) rather than failing the
+    whole pass, same convention as towerprint_augmented_records.
+    """
+    if fraction <= 0 or not records:
+        return []
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        print("  cot-augment: ANTHROPIC_API_KEY not set, skipping", file=sys.stderr)
+        return []
+
+    candidates = [r for r in records if r.get("prompt") and r.get("completion")]
+    sampled = [r for r in candidates if _stable_sample_keep(r, fraction)]
+    system = (
+        "You write short, honest reasoning traces for training-data distillation. "
+        "Given a PROMPT and its known ANSWER, write 2-4 short steps of plausible "
+        "reasoning that would lead from the prompt to that answer, in Emily Prime's "
+        "own operational voice (terse, concrete, no filler). Do not restate the "
+        "answer verbatim in your steps, and do not add caveats about being an AI. "
+        "Output ONLY the reasoning steps, nothing else."
+    )
+    augmented = []
+    skipped = 0
+    for rec in sampled:
+        prompt = rec["prompt"][:COT_INPUT_CHARS]
+        completion = rec["completion"][:COT_INPUT_CHARS]
+        user = f"PROMPT: {prompt}\n\nANSWER: {completion}"
+        rationale = _anthropic_messages_call(system, user, model, COT_RATIONALE_MAX_TOKENS, api_key, verbose)
+        if not rationale:
+            skipped += 1
+            continue
+        augmented.append({
+            "prompt": rec["prompt"],
+            "completion": f"Let's think step by step:\n{rationale}\n\nAnswer: {rec['completion']}",
+            "_source": "cot-augmented",
+        })
+
+    if verbose:
+        print(f"  cot-augment: {len(augmented)} pairs from {len(sampled)} sampled "
+              f"records ({fraction:.0%} of {len(candidates)} prompt/completion records), "
+              f"{skipped} skipped (API error)")
+    return augmented
+
+
 def load_game_replays(replay_dir: "Path", max_records: int = 0, verbose: bool = False) -> list:
     """Load SHANKPIT replay NDJSON files as instruction pairs {prompt, completion, _source}."""
     from pathlib import Path as _Path
@@ -1008,6 +1151,16 @@ def main():
                         help=f"Fraction of records to augment (default {DEFAULT_TOWERPRINT_FRACTION:.0%})")
     parser.add_argument("--towerprint-cli", default=None,
                         help="Path to the towerprint-cli binary (default: <gpt2-root>/bin/towerprint-cli)")
+    parser.add_argument("--cot-augment", action="store_true",
+                        help="Format-level chain-of-thought augmentation: for a sample of the "
+                             "corpus's prompt/completion pairs, ask Claude (ANTHROPIC_API_KEY) "
+                             "for a short rationale and teach the fine-tune to emit it before the "
+                             "answer. Not claimed general reasoning -- see cot_augmented_records's "
+                             "own doc comment.")
+    parser.add_argument("--cot-fraction", type=float, default=DEFAULT_COT_FRACTION,
+                        help=f"Fraction of prompt/completion records to augment (default {DEFAULT_COT_FRACTION:.0%})")
+    parser.add_argument("--cot-model", default=DEFAULT_COT_MODEL,
+                        help=f"Anthropic model for rationale generation (default {DEFAULT_COT_MODEL})")
     # Preset
     parser.add_argument("--colab", action="store_true",
                         help="Colab-safe preset: Emily operational text only, deduped, max 1500 records."
@@ -1130,6 +1283,13 @@ def main():
         cli_path = Path(args.towerprint_cli) if args.towerprint_cli else gpt2_root / "bin" / "towerprint-cli"
         tower_records = towerprint_augmented_records(records, args.towerprint_fraction, cli_path, args.verbose)
         records.extend(tower_records)
+
+    # Chain-of-thought augmentation (2026-09-08) — same "before dedup/tombstoning/cap"
+    # placement as towerprint above, for the same reason: augmented pairs go through the
+    # same downstream pipeline as everything else.
+    if args.cot_augment:
+        cot_records = cot_augmented_records(records, args.cot_fraction, args.cot_model, args.verbose)
+        records.extend(cot_records)
 
     # Deduplication
     if args.dedupe:
