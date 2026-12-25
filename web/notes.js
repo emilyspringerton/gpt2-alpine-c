@@ -22,7 +22,7 @@ export function tell(file, now = Date.now()) {
   const at = Date.parse(w.at), first = Date.parse(all.at(-1).at), full = now - first >= DAY;
   const timed = all.filter(x => x.by === "timer" && now - Date.parse(x.at) < DAY).length;
   const times = timed === 1 ? "once" : timed === 0 ? "0 times" : `${timed} times`;
-  const reason = why[w.by] ?? why.hand, asking = sentence(String(w.asking ?? "").replace(/^[A-Z][A-Z0-9-]*: /, ""));
+  const reason = why[w.by] ?? why.hand, asking = sentence(String(w.asking ?? "").replace(/^[A-Z][A-Z0-9-]*: /, "").replace(/\s*session: \S+/g, ""));
   const quiet = /^still waiting/i.test(w.did ?? "");
   const did = !w.ok ? "She got up, but something broke." : quiet ? `Nothing new. ${sentence(w.did)}` : sentence(w.did), went = w.ok ? "Fine." : `Badly. ${sentence(w.did)}`;
   return {
