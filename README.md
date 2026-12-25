@@ -17,7 +17,7 @@ She is small (124 million parameters) and she makes things up, about our own pro
 | Chat model (`checkpoint-emily-chat/`) | Done 2026-12-25: perplexity 16.7 on held-back replies, from 77.5 before chat training. **Tone good, facts bad:** asked about 15 of our own docs, she got none right. |
 | C engine (`gpt2_run`) | Works. Two bugs that made it print gibberish were fixed on 2026-12-25; it now matches PyTorch token for token. Slow: about 25 seconds for 20 tokens, because it has no key/value cache. |
 | Browser engine (`web/`) | Works. About 30 tokens a second on one core of a server CPU. Works on an Android tablet and in desktop Chrome. Not yet tried on an iPhone. |
-| Hugging Face | The upload job is ready but hasn't been run |
+| Hugging Face | Published 2026-12-25: [emilyspringerton/emily-gpt2](https://huggingface.co/emilyspringerton/emily-gpt2). The chat model is at the top level, the document model in `docs-model/`. |
 | Servers | None. Everything here runs on your machine, in a browser, or in a GitHub job. |
 
 What Emily is and how she runs beyond this repo: [`EMILY/docs/WHERE_EMILY_LIVES.md`](https://github.com/emilyspringerton/EMILY/blob/main/docs/WHERE_EMILY_LIVES.md).
