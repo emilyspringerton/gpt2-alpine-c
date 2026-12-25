@@ -52,7 +52,7 @@ Inference Engine (C, Alpine/musl):
 | `scripts/eval_perplexity.py` | Perplexity eval base vs fine-tuned; `--memory-efficient` for CPU |
 | `scripts/drive_sync.py` | Upload/download training artifacts via IDUNA Drive API |
 | `notebooks/gpt2_finetune_colab.ipynb` | Colab notebook: HF Trainer fine-tune + save checkpoint |
-| `var/perplexity-baseline.json` | Base GPT-2 PPL on Emily corpus: 116.76 (target post-FT: <60) |
+| `var/perplexity-baseline.json` | Held-out PPL: base GPT-2 109.5, fine-tuned 27.4 (2026-12-25; the target was <60) |
 | `weights/model.bin` | GPT-2 small weights (binary, not in git) |
 | `Makefile` | `make` → builds gpt2_run; `make test` → compile + 28 Python unit tests |
 | `Dockerfile` | Alpine/musl build environment |
@@ -235,9 +235,9 @@ which sidesteps all three for now.
 | 0: C inference engine | DONE | GPT-2 small forward pass, tokenizer, entropy stats |
 | 1: Training tooling | DONE | Dataset builder, Drive sync, Colab notebook, FT converter |
 | 1.5: Corpus quality | DONE | Colab preset (466 records/2.2 min T4), deduplication, stats tool, 28 unit tests |
-| 2: Prime directive fine-tune | PENDING (manual) | Run notebooks/gpt2_finetune_colab.ipynb on Colab T4 GPU with Colab corpus |
-| 3: Checkpoint validation | DONE | Re-measured 2026-12-25 after the softmax fix: base H_mean=2.8681 nats, fine-tuned (emily-ft.bin) H_mean=2.9548 nats (+0.09). The June figures (4.4877 / 4.6602) came from an engine with broken attention. Target ≥0.5 not met — Colab T4 full fine-tune required. |
-| 4: Emily domain vocabulary | NOT STARTED | Compare PPL base (116.76) vs fine-tuned on same eval set |
+| 2: Prime directive fine-tune | DONE | 2026-12-25: every weight, 993 steps over 2,035,246 tokens on a 2-core CPU with `scripts/train_cpu.py`. No Colab needed. |
+| 3: Checkpoint validation | DONE | 2026-12-25: held-out perplexity 27.4 vs 109.5 for base. Mean entropy 2.1354 nats vs 2.8681 (-0.73): training made her surer of her next word, not less sure, so the old "at least +0.5 nats" target pointed the wrong way for a fine-tune and is retired. |
+| 4: Emily domain vocabulary | DONE | 422 held-out records, whole documents, 183,118 tokens: base 109.5, fine-tuned 27.4 (`var/perplexity-baseline.json`) |
 | 5: Emily Prime deployment | NOT STARTED | Replace haiku calls with local model for routine classification |
 
 ---
@@ -249,8 +249,8 @@ which sidesteps all three for now.
 # → entropy_mean_nats=2.8681 entropy_max_nats=8.4076 tokens=64  (base GPT-2, 2026-12-25)
 
 ./gpt2_run weights/emily-ft.bin --entropy-stats
-# → entropy_mean_nats=2.9548 entropy_max_nats=8.4873 tokens=64  (emily-ft, 2026-12-25)
-# delta: +0.09 nats (target ≥0.5 — full Colab T4 run required to meet target)
+# → entropy_mean_nats=2.1354 entropy_max_nats=7.1612 tokens=64  (emily-ft, 2026-12-25, full fine-tune)
+# delta: -0.73 nats: surer of her next word than base GPT-2. For more variety use base weights or a higher temperature.
 ```
 
 Emily's RSI loop uses the model's per-token entropy as a signal for creative

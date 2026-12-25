@@ -1,24 +1,38 @@
 {
-  "measured_at": "2026-07-16",
-  "model": "gpt2",
-  "corpus": "emily-corpus.jsonl",
-  "corpus_records": 1228,
-  "corpus_size_kb": 1220.1,
+  "measured_at": "2026-12-25",
+  "models": {
+    "base gpt2": {
+      "loss": 4.6958,
+      "perplexity": 109.49
+    },
+    "checkpoint-emily-ft": {
+      "loss": 3.3107,
+      "perplexity": 27.4
+    }
+  },
+  "corpus": "golden docs, GOLDEN_DOCS, Apples and backlog, built by prime_directive_dataset.py --colab",
+  "heldout_records": 422,
+  "heldout_tokens": 183118,
+  "heldout_sources": 21,
+  "train_tokens": 2035246,
   "eval_settings": {
-    "eval_frac": 0.05,
-    "batch_size": 1,
-    "max_length": 64,
-    "seed": 42,
-    "flag": "--memory-efficient"
+    "script": "scripts/train_cpu.py",
+    "window": 512,
+    "split": "whole documents held out; Apples split by record",
+    "seed": 42
   },
-  "results": {
-    "n_examples": 61,
-    "n_tokens": 3884,
-    "loss": 5.1153,
-    "perplexity": 166.56
-  },
-  "notes": "Base GPT-2 (124M) on Emily Prime domain corpus. High PPL expected — Emily operational vocabulary (Apple, RSI, obs-watcher, HEIMDAL, IDUNA) is out-of-distribution for WebText-trained GPT-2 (baseline WebText PPL ~29). Post-fine-tune target: PPL < 60 on same eval set and settings.",
+  "notes": "Lower is better. Not comparable with the entries in history: those used 64-token windows and a different set of records. The old target was under 60.",
   "history": [
+    {
+      "measured_at": "2026-07-16",
+      "corpus_records": 1228,
+      "corpus_size_kb": 1220.1,
+      "n_examples": 61,
+      "n_tokens": 3884,
+      "loss": 5.1153,
+      "perplexity": 166.56,
+      "note": "eval_perplexity.py, 64-token windows"
+    },
     {
       "measured_at": "2026-06-14",
       "corpus_records": 327,
