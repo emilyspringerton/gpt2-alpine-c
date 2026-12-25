@@ -161,7 +161,7 @@ static void softmax_inplace(float *x, int n)
     float mx = x[0];
     for (int i = 1; i < n; ++i) if (x[i] > mx) mx = x[i];
     double sum = 0.0;
-    for (int i = 0; i < n; ++i) { x[i] -= mx; sum += exp((double)x[i]); }
+    for (int i = 0; i < n; ++i) { x[i] = expf(x[i] - mx); sum += (double)x[i]; }
     float inv = 1.0f / (float)sum;
     for (int i = 0; i < n; ++i) x[i] *= inv;
 }

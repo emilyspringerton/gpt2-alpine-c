@@ -1,5 +1,13 @@
 # gpt2-alpine-c Changelog
 
+## 2026-12-25
+
+- fix(engine): `softmax_inplace` summed the exponentials but never applied them, so every attention weight in the C engine was wrong and generation was gibberish. Greedy output now matches PyTorch token for token (4/4 runs: 2 prompts x base and emily-ft, 12 tokens each).
+- fix(tokenizer): `tokenizer.bin` numbered the 256 single-byte tokens by byte value instead of GPT-2's own IDs, so punctuation, newlines and lone characters reached the model as the wrong tokens. The builder now writes GPT-2's IDs; `gpt2_encode` also does GPT-2's pre-token split. Matches HuggingFace on 900/900 lines of EMILY/PARENA docs. **`tokenizer.bin` changed: use it with a binary built from this commit or later.**
+- test: `make test-engine` (softmax + tokenizer, no model weights needed; fails on the old code). Not wired into CI yet.
+- docs(northstar): entropy numbers re-measured with the fixed engine: base 2.8681, emily-ft 2.9548 (+0.09 nats). Earlier entropy and archetype figures came from the broken engine.
+- finding: `checkpoint-emily-ft` is barely fine-tuned (this file records it as a 20-step LoRA round, 2026-06-23). No weight tensor differs from base by more than 0.3%; perplexity on 111 EMILY-doc records is 64.1 vs 69.1 for base. A real fine-tune (EMILY S26-04) is still to do. (sess-20261225-1231-bcf1ed43)
+
 ## 2026-09-08
 
 - Added --cot-augment format-level chain-of-thought augmentation to prime_directive_dataset.py (rationale distillation via Claude, honest scope -- not claiming GPT-2-small gains general reasoning). Live-tested up to a real, external ANTHROPIC_API_KEY credit-balance blocker. (sess-20260905-0720-ec33e7c5)

@@ -14,10 +14,11 @@ Binary layout:
     int32 second_id
     int32 result_id
 
-Re-indexing:
-  Token IDs 0-255  = single bytes (ID == byte value, matching how gpt2_encode initialises tokens)
-  Token IDs 256-50255 = merged tokens in BPE merge order
-  Token ID  50256  = <|endoftext|>
+Token IDs are GPT-2's own IDs, straight from tokenizer.json's vocab -- the same
+IDs the weights were trained with. (Until 2026-12-25 single-byte tokens were
+re-indexed to ID == byte value; GPT-2 orders those 256 differently, so every
+punctuation mark, newline and lone character reached the model as the wrong token.)
+src/tokenizer.c derives its byte -> ID map from the 1-byte entries in this table.
 """
 
 import json
@@ -58,37 +59,13 @@ def main():
     vocab  = tok["model"]["vocab"]   # str → gpt2_id
     merges = tok["model"]["merges"]  # [[str_a, str_b], ...]
 
-    # --- Build re-indexed token table ---
-    # new_id → raw bytes
-    id_to_bytes: dict[int, bytes] = {}
-    # token str → new_id
-    str_to_id: dict[str, int] = {}
-
-    # Step 1: single-byte tokens (new_id == byte value)
-    for s, _gpt2_id in vocab.items():
-        if s == "<|endoftext|>":
-            continue
-        raw = gpt2_str_to_bytes(s)
-        if len(raw) == 1:
-            new_id = raw[0]
-            id_to_bytes[new_id] = raw
-            str_to_id[s] = new_id
-
-    # Step 2: multi-byte tokens in merge order (new_ids 256..50255)
-    next_id = 256
-    for pair in merges:
-        s_a, s_b = pair[0], pair[1]
-        s_result = s_a + s_b
-        if s_result in str_to_id:
-            continue  # already assigned (shouldn't happen but guard)
-        raw = gpt2_str_to_bytes(s_result)
-        id_to_bytes[next_id] = raw
-        str_to_id[s_result] = next_id
-        next_id += 1
-
-    # Step 3: <|endoftext|> = 50256
-    id_to_bytes[50256] = b"<|endoftext|>"
+    # --- Build token table with GPT-2's own IDs ---
+    str_to_id: dict[str, int] = dict(vocab)
     str_to_id["<|endoftext|>"] = 50256
+    id_to_bytes: dict[int, bytes] = {
+        i: b"<|endoftext|>" if s == "<|endoftext|>" else gpt2_str_to_bytes(s)
+        for s, i in str_to_id.items()
+    }
 
     assert len(id_to_bytes) == VOCAB_SIZE, \
         f"expected {VOCAB_SIZE} tokens, got {len(id_to_bytes)}"

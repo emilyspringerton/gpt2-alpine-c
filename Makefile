@@ -26,7 +26,13 @@ bin/towerprint-cli: cmd/towerprint-cli/main.go pkg/towerprint/*.go
 
 towerprint-cli: bin/towerprint-cli
 
-test: $(BIN) bin/towerprint-cli
+# Softmax + tokenizer regression tests. Needs weights/tokenizer.bin, no model weights.
+test-engine: tests/test_engine.c tests/tokenizer_cases.inc src/gpt2.c src/tokenizer.c
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $< -o bin/test_engine $(LDFLAGS)
+	./bin/test_engine weights/tokenizer.bin
+
+test: $(BIN) bin/towerprint-cli test-engine
 	@bash tests/test_compile.sh
 	@python3 -m pytest tests/test_dataset.py tests/test_corpus_stats.py -v 2>/dev/null || (python3 tests/test_dataset.py && python3 tests/test_corpus_stats.py)
 	@cd pkg/towerprint && go test ./...
@@ -35,4 +41,4 @@ clean:
 	rm -f $(OBJ) $(BIN)
 	rm -rf bin/
 
-.PHONY: all clean test tokenizer towerprint-cli
+.PHONY: all clean test test-engine tokenizer towerprint-cli
