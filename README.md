@@ -6,15 +6,15 @@ that runs it with no dependencies, and a chat page where she runs inside your br
 **Talk to her: https://emilyspringerton.github.io/gpt2-alpine-c/** The first visit downloads about 125 MB. After that your
 browser keeps it. What you type never leaves your device.
 
-She is small (124 million parameters) and she makes things up. Use her for tone, not for facts.
+She is small (124 million parameters) and she makes things up, about our own projects too. Use her for tone, not for facts.
 
 ## Where things stand (2026-12-25)
 
 | Part | Status |
 |---|---|
-| Chat page | Live, but still on the old, barely trained model, so expect nonsense until the new one is in |
-| Document model (`checkpoint-emily-ft/`) | Being replaced. The one in the repo came from a 20-step test and is almost plain GPT-2. A full fine-tune on 2 million tokens of our docs is running now. |
-| Chat model (`checkpoint-emily-chat/`) | Next: the document model, tuned on conversations made from the backlog |
+| Chat page | Live with the chat model. She answers in her own voice and stops when she is done. |
+| Document model (`checkpoint-emily-ft/`) | Done 2026-12-25: every weight, 2 million tokens of our docs. Perplexity 27.4 against 109.5 for plain GPT-2, on 422 records from documents she never saw (lower is better). |
+| Chat model (`checkpoint-emily-chat/`) | Done 2026-12-25: perplexity 16.7 on held-back replies, from 77.5 before chat training. **Tone good, facts bad:** asked about 15 of our own docs, she got none right. |
 | C engine (`gpt2_run`) | Works. Two bugs that made it print gibberish were fixed on 2026-12-25; it now matches PyTorch token for token. Slow: about 25 seconds for 20 tokens, because it has no key/value cache. |
 | Browser engine (`web/`) | Works. About 30 tokens a second on one core of a server CPU. Works on an Android tablet and in desktop Chrome. Not yet tried on an iPhone. |
 | Hugging Face | The upload job is ready but hasn't been run |
@@ -63,7 +63,8 @@ python3 scripts/train_cpu.py --chat --init checkpoint-emily-ft --corpus chat.jso
   --output checkpoint-emily-chat --epochs 2 --lr 5e-5 --batch 8 --accum 1
 ```
 
-`train_cpu.py` needs about 6 GB of memory, and is only quick on a CPU with AMX or AVX512-BF16. It holds back whole documents
+`train_cpu.py` needs about 6 GB of memory, and is only quick on a CPU with AMX or AVX512-BF16. On two such cores the documents took
+about 70 minutes and the chats about 25. It holds back whole documents
 to test on, so a good score can't come from memorising. The older Colab route (`docs/COLAB_RUNBOOK.md`) uses settings that
 current Transformers no longer accepts and needs fixing before use.
 
@@ -93,6 +94,17 @@ because that's what documents do. The second round teaches her to *reply*.
 It changes how she talks far more than what she knows. Many small-talk answers are honest about her limits on purpose: she
 learned to say that she makes things up.
 
+What it sounds like, from the model in this repo:
+
+```
+You: hi
+Emily: Hey, good to hear from you. What's first?
+You: Are you alive?
+Emily: I wouldn't claim that. We keep a list of signs of life, and each one is a test, not a feeling.
+You: What is IDUNA?
+Emily: Emily Prime accounts across Apples, GitHub Repos.          (wrong: it's our sign-in service)
+```
+
 ## Publish
 
 | Job | When it runs | Needs |
@@ -108,7 +120,7 @@ make test-engine     # softmax and tokenizer, no weights needed
 make test            # everything; slow, because it also generates 64 tokens with the C engine
 ```
 
-`web/test.mjs` compares the browser engine with reference tokens from PyTorch.
+`web/test.mjs` compares the browser engine with PyTorch. On 1,016 words of held-back chat, its loss is 2.146 against 2.134.
 
 ## What's where
 

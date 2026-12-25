@@ -22,5 +22,6 @@ target = f"{api.whoami()['name']}/{name}"
 api.create_repo(target, private=os.environ.get("PRIVATE", "false") == "true", exist_ok=True)
 api.upload_folder(repo_id=target, folder_path=REPO / "checkpoint-emily-ft", path_in_repo="docs-model", commit_message="Emily document model")
 api.upload_folder(repo_id=target, folder_path=REPO / "checkpoint-emily-chat", commit_message="Emily chat model")
-api.upload_file(repo_id=target, path_or_fileobj=REPO / "docs/MODEL_CARD.md", path_in_repo="README.md", commit_message="Model card")
+card = (REPO / "docs/MODEL_CARD.md").read_text().replace("YOUR-NAME/emily-gpt2", target)
+api.upload_file(repo_id=target, path_or_fileobj=card.encode(), path_in_repo="README.md", commit_message="Model card")
 print(f"Done: https://huggingface.co/{target}")
