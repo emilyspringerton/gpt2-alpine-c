@@ -2,6 +2,7 @@
 
 ## 2026-12-25
 
+- docs(readme): rewritten to match reality: what the repo is, live chat link, honest status of each part, how to run, train and publish. (sess-20261225-1231-bcf1ed43)
 - feat(web): Emily's chat for GitHub Pages, running entirely in the visitor's browser. `web/emily_web.c` is this repo's GPT-2 maths rebuilt for wasm (int8 weights, SIMD, key/value cache; 12 KB, no imports), `web/emily.js` the tokenizer and sampler, `web/index.html` the page. ~30 tokens/s in Node on one core here; top token matches PyTorch on 4/4 test prompts (`node web/test.mjs`). Tested in desktop Chrome at phone size, not yet on a real phone. Published by `.github/workflows/chat-page.yml` once Pages is turned on.
 - feat(training): `scripts/chat_dataset.py` builds chats from finished backlog items, the golden docs index and hand-written small talk (emails, IPs, keys and links removed); `train_cpu.py --chat` learns only Emily's side.
 - feat(publish): `.github/workflows/huggingface.yml` uploads the models to Hugging Face when someone runs it; needs the `HF_TOKEN` secret. Not run yet. (sess-20261225-1231-bcf1ed43)

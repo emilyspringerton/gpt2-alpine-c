@@ -1,16 +1,102 @@
-# GPT-2 Pure C (Alpine / musl) — Minimal Reference
+# Emily's voice: GPT-2 in plain C
 
-See SETUP.md for conversion & build steps. See `CLAUDE.md` for the full build/serve/training-pipeline reference.
+Emily is Einhorn Industrial's agent. This repo is how she talks: a small GPT-2 trained on the project's own docs, a C engine
+that runs it with no dependencies, and a chat page where she runs inside your browser.
 
-## Recent additions (2026-08)
+**Talk to her: https://emilyspringerton.github.io/gpt2-alpine-c/** The first visit downloads about 125 MB. After that your
+browser keeps it. What you type never leaves your device.
 
-- **`vectorcache`** (S150-02, Go port of `docs/reference/vector_cache.md`) — semantic LLM-context
-  cache with Merkle-style per-node content hashing (query+response+embedding+children).
-- **towerprint-augmented training records** (S150-01) — teaches a fine-tuned checkpoint to
-  natively produce the house transform (the 2020 original's technique: feed the tower back to
-  the model as part of its own training data).
-- **`corpus_stats` provenance audit mode** (S146-05) — HQ-SPEC-AI-103 §7's contamination-audit
-  metric (must be zero findings) plus verdict/source-pipeline/license-class breakdown for a
-  snapshot corpus.
-- **`gpt2-serve.service`** (`ops/systemd/`) — processifies `scripts/serve.py`, replacing manual
-  restarts of the inference API server.
+She is small (124 million parameters) and she makes things up. Use her for tone, not for facts.
+
+## Where things stand (2026-12-25)
+
+| Part | Status |
+|---|---|
+| Chat page | Live, but still on the old, barely trained model, so expect nonsense until the new one is in |
+| Document model (`checkpoint-emily-ft/`) | Being replaced. The one in the repo came from a 20-step test and is almost plain GPT-2. A full fine-tune on 2 million tokens of our docs is running now. |
+| Chat model (`checkpoint-emily-chat/`) | Next: the document model, tuned on conversations made from the backlog |
+| C engine (`gpt2_run`) | Works. Two bugs that made it print gibberish were fixed on 2026-12-25; it now matches PyTorch token for token. Slow: about 25 seconds for 20 tokens, because it has no key/value cache. |
+| Browser engine (`web/`) | Works. About 30 tokens a second on one core of a server CPU. Works on an Android tablet and in desktop Chrome. Not yet tried on an iPhone. |
+| Hugging Face | The upload job is ready but hasn't been run |
+| Servers | None. Everything here runs on your machine, in a browser, or in a GitHub job. |
+
+What Emily is and how she runs beyond this repo: [`EMILY/docs/WHERE_EMILY_LIVES.md`](https://github.com/emilyspringerton/EMILY/blob/main/docs/WHERE_EMILY_LIVES.md).
+
+## Run her yourself
+
+The weights are in Git LFS, so install [Git LFS](https://git-lfs.com) before you clone.
+
+**Local server, fast.** Needs Python with `torch` and `transformers`. About 2 seconds for 60 tokens on two CPU cores.
+
+```bash
+python3 scripts/serve.py          # or: emily gpt2 start
+curl -X POST localhost:8088/generate -d '{"prompt": "Emily Prime:", "max_tokens": 60}'
+```
+
+**Plain C, no dependencies.** Slow, but it is only a C compiler and one weights file.
+
+```bash
+make
+./gpt2_run weights/emily-ft.bin --prompt "Emily Prime:" --tokens 20
+./gpt2_run weights/emily-ft.bin --entropy-stats
+```
+
+**The chat page.** Needs clang with `wasm-ld`, Node, and Python with `numpy`.
+
+```bash
+bash web/pack.sh checkpoint-emily-ft
+python3 -m http.server -d web/dist
+```
+
+## Train her
+
+```bash
+# 1. Gather the docs. EMILY and the other repos sit side by side in one folder.
+python3 scripts/prime_directive_dataset.py --emily-root ../EMILY --colab --max-records 1000000 --output corpus.jsonl
+
+# 2. Fine-tune every weight on a CPU. Stop it whenever you like: the same command picks up where it left off.
+python3 scripts/train_cpu.py --corpus corpus.jsonl --work-dir run/ --output checkpoint-emily-ft
+
+# 3. Teach her to chat, starting from step 2.
+python3 scripts/chat_dataset.py --emily-root ../EMILY --output chat.jsonl
+python3 scripts/train_cpu.py --chat --init checkpoint-emily-ft --corpus chat.jsonl --work-dir run-chat/ \
+  --output checkpoint-emily-chat --epochs 2 --lr 5e-5 --batch 8 --accum 1
+```
+
+`train_cpu.py` needs about 6 GB of memory, and is only quick on a CPU with AMX or AVX512-BF16. It holds back whole documents
+to test on, so a good score can't come from memorising. The older Colab route (`docs/COLAB_RUNBOOK.md`) uses settings that
+current Transformers no longer accepts and needs fixing before use.
+
+## Publish
+
+| Job | When it runs | Needs |
+|---|---|---|
+| [Chat page](.github/workflows/chat-page.yml) | on a push to `main` that touches `web/` or the chat model | Settings > Pages > Source: GitHub Actions |
+| [Publish to Hugging Face](.github/workflows/huggingface.yml) | only when someone presses "Run workflow" | the `HF_TOKEN` secret |
+| [Build and release](.github/workflows/ci.yml) | on every push to `main`, unless the commit says `[skip ci]` | nothing |
+
+## Check it
+
+```bash
+make test-engine     # softmax and tokenizer, no weights needed
+make test            # everything; slow, because it also generates 64 tokens with the C engine
+```
+
+`web/test.mjs` compares the browser engine with reference tokens from PyTorch.
+
+## What's where
+
+| Path | What it is |
+|---|---|
+| `src/` | The C engine: forward pass, tokenizer, command line |
+| `web/` | The browser engine, tokenizer and chat page. No libraries. |
+| `scripts/` | Training data, training, conversion, evaluation, publishing |
+| `weights/`, `checkpoint-*/` | Models, in Git LFS. `model.bin` is plain GPT-2; `emily-ft.bin` is the C-engine copy of the document model. |
+| `pkg/towerprint/` | Go package used by `EMILY/emily-agent` |
+| `pkg/vectorcache/` | Go semantic cache. Standalone for now, with a stand-in for real embeddings. |
+| `NORTHSTAR.md`, `CLAUDE.md`, `CHANGELOG.md` | Where this is going, notes for agents, and what changed |
+
+## Credits
+
+GPT-2 is by OpenAI, released under a modified MIT license. The page's typefaces, Cormorant Garamond and Spectral, are used under
+the SIL Open Font License ([`web/fonts/LICENSE.txt`](web/fonts/LICENSE.txt)).
