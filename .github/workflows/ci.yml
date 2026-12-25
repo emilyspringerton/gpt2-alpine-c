@@ -25,6 +25,9 @@ jobs:
         run: |
           make -j$(nproc)
 
+      - name: Engine tests (softmax + tokenizer)
+        run: make test-engine
+
       - name: Run quick test (non-failing)
         run: |
           chmod +x tests/test_compile.sh || true
@@ -107,26 +110,21 @@ jobs:
         with:
           msystem: MINGW64
           update: true
+          install: make mingw-w64-x86_64-gcc
 
-      - name: Install Mingw toolchain and make
-        shell: bash
+      # `shell: msys2 {0}`, not `shell: bash`: on windows-latest the latter is Git's
+      # bash, which has neither pacman nor the MINGW64 toolchain.
+      - name: Build with Mingw
+        shell: msys2 {0}
         run: |
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm mingw-w64-x86_64-toolchain make
-          echo "Installed toolchain"
-
-      - name: Build with Mingw (bash)
-        shell: bash
-        run: |
-          export PATH="/mingw64/bin:$PATH"
           make clean || true
           make -j$(nproc)
 
       - name: Collect Windows artifacts
-        shell: bash
+        shell: msys2 {0}
         run: |
           mkdir -p artifacts
-          if [ -f gpt2_run.exe ]; then cp gpt2_run.exe artifacts/; fi
+          cp gpt2_run.exe artifacts/
           uname -a > artifacts/uname.txt || true
           ls -lah > artifacts/ls.txt || true
 
