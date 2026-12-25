@@ -20,8 +20,11 @@ Chat tuning (scripts/chat_dataset.py builds the corpus), starting from the docum
     python3 scripts/train_cpu.py --chat --init checkpoint-emily-ft --corpus chat.jsonl \\
         --work-dir run-chat/ --output checkpoint-emily-chat --epochs 2 --lr 5e-5 --batch 8 --accum 1
 """
-import argparse, hashlib, json, math, os, random, time
+import argparse, ctypes, hashlib, json, math, os, random, time
 from pathlib import Path
+
+# Chats come in many lengths. The CPU library keeps a compiled routine for every length it meets, which adds up.
+os.environ.setdefault("ONEDNN_PRIMITIVE_CACHE_CAPACITY", "32"); os.environ.setdefault("LRU_CACHE_CAPACITY", "32")
 
 import numpy as np
 import torch
@@ -80,11 +83,22 @@ def chat_ids(tok, turns):
 
 
 def chat_loss(m, batch):
-    """batch: list of (ids, mask). Pads on the right; padding is never scored."""
-    n = max(len(i) for i, _ in batch)
+    """batch: list of (ids, mask). Pads on the right; padding is never scored.
+    Only Emily's positions go through the output layer: 8 long chats at 50257 words each ran an 8 GB box out of memory."""
+    n = min(512, -(-max(len(i) for i, _ in batch) // 64) * 64)  # few distinct lengths: see the cache note at the top
     x = torch.tensor([i + [EOS] * (n - len(i)) for i, _ in batch])
     k = torch.tensor([k + [0] * (n - len(k)) for _, k in batch])[:, 1:].flatten().bool()
-    return F.cross_entropy(logits(m, x[:, :-1]).float().flatten(0, 1)[k], x[:, 1:].flatten()[k])
+    with torch.autocast("cpu", torch.bfloat16):
+        out = m.lm_head(m.transformer(x[:, :-1]).last_hidden_state.flatten(0, 1)[k])
+    return F.cross_entropy(out.float(), x[:, 1:].flatten()[k])
+
+
+def give_back():
+    """Return freed memory to the system. Without this, mixed lengths crept from 4.4 to over 6 GB and the run was killed."""
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass  # not glibc
 
 
 def logits(m, x):
@@ -179,6 +193,7 @@ def main():
                 loss = F.cross_entropy(logits(m, x[:, :-1]).float().flatten(0, 1), x[:, 1:].flatten())
             (loss / a.accum).backward(); run += loss.item() / a.accum
         torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0); opt.step(); opt.zero_grad()
+        if a.chat: give_back()
         s = step + 1
         if s % a.eval_every == 0 or s == total:
             q = evaluate(m, quick); n = a.eval_every if s % a.eval_every == 0 else s % a.eval_every

@@ -2,6 +2,8 @@
 
 ## 2026-12-25
 
+- fix(training): `train_cpu.py --chat` ran an 8 GB machine out of memory. It now scores only Emily's side (same loss to the last digit), pads chats to a few lengths, and returns freed memory after each step: steady at 2.3 GB between steps.
+- test(web): `test.mjs` compares the browser engine with PyTorch relative to the first choice, since adding the same amount to every logit changes nothing. On 1,016 words of held-back chat the browser's loss is 2.146 against PyTorch's 2.134. (sess-20261225-1231-bcf1ed43)
 - docs(readme): rewritten to match reality: what the repo is, live chat link, honest status of each part, how to run, train and publish. (sess-20261225-1231-bcf1ed43)
 - feat(web): Emily's chat for GitHub Pages, running entirely in the visitor's browser. `web/emily_web.c` is this repo's GPT-2 maths rebuilt for wasm (int8 weights, SIMD, key/value cache; 12 KB, no imports), `web/emily.js` the tokenizer and sampler, `web/index.html` the page. ~30 tokens/s in Node on one core here; top token matches PyTorch on 4/4 test prompts (`node web/test.mjs`). Tested in desktop Chrome at phone size, not yet on a real phone. Published by `.github/workflows/chat-page.yml` once Pages is turned on.
 - feat(training): `scripts/chat_dataset.py` builds chats from finished backlog items, the golden docs index and hand-written small talk (emails, IPs, keys and links removed); `train_cpu.py --chat` learns only Emily's side.
