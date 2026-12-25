@@ -67,6 +67,32 @@ python3 scripts/train_cpu.py --chat --init checkpoint-emily-ft --corpus chat.jso
 to test on, so a good score can't come from memorising. The older Colab route (`docs/COLAB_RUNBOOK.md`) uses settings that
 current Transformers no longer accepts and needs fixing before use.
 
+### How she learns to chat
+
+The first round teaches her to *continue* text. Give that model "Who are you?" and it may carry on with three more questions,
+because that's what documents do. The second round teaches her to *reply*.
+
+1. **Make conversations.** `chat_dataset.py` writes about 1,500 short chats, 3,100 exchanges in all: about a third from finished
+   backlog items ("did we finish X?" and what was done), just under a fifth from the docs index ("what is X?"), and nearly half small talk
+   written by hand in her voice (`scripts/chat_smalltalk.json`, 40 topics). Emails, IP addresses, links and long keys are taken out.
+2. **Give them one layout.** Every chat looks like this, and the chat page uses exactly the same layout:
+
+   ```
+   You: Who are you?
+   Emily: I'm Emily Prime. ...<|endoftext|>
+   You: What is PARENA?
+   Emily: ...
+   ```
+
+3. **Mark only her side.** She reads both sides, but is scored only on Emily's words. So she learns to answer the visitor
+   instead of learning to be the visitor.
+4. **Teach her to stop.** Each reply ends with an end marker. Without it she would keep going and write your next line for you.
+5. **Go gently.** It starts from the document model, with half the learning rate and two passes, so she picks up the habit of
+   replying without losing what she learned from the docs. 8% of the chats are held back to test on.
+
+It changes how she talks far more than what she knows. Many small-talk answers are honest about her limits on purpose: she
+learned to say that she makes things up.
+
 ## Publish
 
 | Job | When it runs | Needs |
