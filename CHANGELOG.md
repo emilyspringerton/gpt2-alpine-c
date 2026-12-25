@@ -2,6 +2,7 @@
 
 ## 2026-12-25
 
+- feat(training): `scripts/train_cpu.py` — full (not LoRA) GPT-2 fine-tune on CPU with bf16, resumable, evaluated on whole held-out documents. About 480 tokens/s on a 2-core AMX Xeon, 5 GB RAM. Tested end to end on a 120-record sample. (sess-20261225-1231-bcf1ed43)
 - fix(engine): `softmax_inplace` summed the exponentials but never applied them, so every attention weight in the C engine was wrong and generation was gibberish. Greedy output now matches PyTorch token for token (4/4 runs: 2 prompts x base and emily-ft, 12 tokens each).
 - fix(tokenizer): `tokenizer.bin` numbered the 256 single-byte tokens by byte value instead of GPT-2's own IDs, so punctuation, newlines and lone characters reached the model as the wrong tokens. The builder now writes GPT-2's IDs; `gpt2_encode` also does GPT-2's pre-token split. Matches HuggingFace on 900/900 lines of EMILY/PARENA docs. **`tokenizer.bin` changed: use it with a binary built from this commit or later.**
 - test: `make test-engine` (softmax + tokenizer, no model weights needed; fails on the old code). Runs in the Linux CI job.
