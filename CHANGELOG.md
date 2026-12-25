@@ -2,6 +2,7 @@
 
 ## 2026-12-25
 
+- feat(web): "What she's been doing" on the chat page, and a "What did you do last?" button in the chat. Both read Emily's own wake-up notes from the EMILY repo and tell them word for word, so the model can't make them up. If GitHub can't be reached, the section stays away and the chat still works. EMILY WAKE-19. (sess-20261225-1231-bcf1ed43)
 - feat(model): Emily's full fine-tune and her first chat model. Document model: held-out perplexity 27.4 against 109.5 for base GPT-2 (422 records, whole documents held back). Chat model: 16.7 on held-back replies, from 77.5. All 12 test replies ended by themselves. Facts are poor: 0 of 15 questions about our own docs answered correctly.
 - docs: model card for Hugging Face with results and limits; the upload fills in the account name. README updated.
 - fix(training): `train_cpu.py --chat` ran an 8 GB machine out of memory. It now scores only Emily's side (same loss to the last digit), pads chats to a few lengths, and returns freed memory after each step: steady at 2.3 GB between steps.

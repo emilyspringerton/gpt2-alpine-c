@@ -12,7 +12,7 @@ She is small (124 million parameters) and she makes things up, about our own pro
 
 | Part | Status |
 |---|---|
-| Chat page | Live with the chat model. She answers in her own voice and stops when she is done. |
+| Chat page | Live with the chat model. She answers in her own voice and stops when she is done. Under the button it shows what she has been doing on GitHub, read from her own notes. |
 | Document model (`checkpoint-emily-ft/`) | Done 2026-12-25: every weight, 2 million tokens of our docs. Perplexity 27.4 against 109.5 for plain GPT-2, on 422 records from documents she never saw (lower is better). |
 | Chat model (`checkpoint-emily-chat/`) | Done 2026-12-25: perplexity 16.7 on held-back replies, from 77.5 before chat training. **Tone good, facts bad:** asked about 15 of our own docs, she got none right. |
 | C engine (`gpt2_run`) | Works. Two bugs that made it print gibberish were fixed on 2026-12-25; it now matches PyTorch token for token. Slow: about 25 seconds for 20 tokens, because it has no key/value cache. |
@@ -119,6 +119,9 @@ Emily: Emily Prime accounts across Apples, GitHub Repos.          (wrong: it's o
 make test-engine     # softmax and tokenizer, no weights needed
 make test            # everything; slow, because it also generates 64 tokens with the C engine
 ```
+
+`node web/notes.test.mjs` checks the report on the chat page: when she last woke, what woke her, what she did and how it went. It is
+read from [`wakeups.json`](https://github.com/emilyspringerton/EMILY/blob/main/emily-memory/heartbeat/wakeups.json) in the EMILY repo and told word for word, not by the model.
 
 `web/test.mjs` compares the browser engine with PyTorch. On 1,016 words of held-back chat, its loss is 2.146 against 2.134.
 

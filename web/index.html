@@ -28,10 +28,25 @@ button { cursor: pointer; border-radius: 5px; }
 .name span { position: absolute; inset: 0; padding: inherit; color: var(--ink); -webkit-text-stroke: 0; clip-path: inset(calc(100% - var(--awake, 0) * 100%) 0 0 0); }
 #gate p { max-width: 30rem; margin: 1.25rem 0 0; }
 #gate p.fine { color: var(--soft); font-size: 1rem; }
+#log p.fine { color: var(--soft); font-size: 1rem; margin: -1.5rem 0 2rem; }
 #wake { margin-top: 2rem; padding: .7rem 1.6rem; min-height: 48px; background: var(--rose); border: 1px solid var(--rose); color: #fff; font-weight: 500; transition: background-color 160ms; }
 #wake:hover { background: var(--rose-hover); }
 #wake.gone { visibility: hidden; }
 #status { min-height: 1.6em; font-variant-numeric: tabular-nums; }
+
+/* Her own notes, from GitHub */
+#notes { width: min(34rem, 100%); margin-top: 2.75rem; padding-top: 1.5rem; border-top: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); text-align: left; font-size: 1.0625rem; line-height: 1.5; }
+#notes h2 { margin: 0; font: 600 1.75rem/1.2 Cormorant, Georgia, serif; }
+#gate #notes p { margin: .25rem 0 0; max-width: none; color: var(--soft); font-size: 1rem; }
+#notes dl { margin: 1rem 0 0; display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.1rem; }
+#notes dt { color: var(--soft); }
+#notes dd { margin: 0; overflow-wrap: anywhere; }
+#notes dd.bad { color: var(--rose-hover); }
+#notes a { color: inherit; text-decoration-color: var(--gold); text-underline-offset: .2em; }
+#notes details { margin-top: 1rem; }
+#notes summary { cursor: pointer; padding: .5rem 0; color: var(--soft); text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: .2em; }
+#notes ul { list-style: none; margin: .25rem 0 0; padding: 0; display: grid; gap: .6rem; }
+#notes li span { color: var(--soft); display: block; font-size: 1rem; }
 
 /* Awake */
 #room { height: 100%; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
@@ -67,6 +82,18 @@ form p { margin: .5rem 0 0; color: var(--soft); font-size: .9375rem; line-height
   <p id="intro">She’s a small language model, and she’s asleep. Wake her and she’ll run on your own device.</p>
   <button id="wake" type="button">Wake Emily</button>
   <p id="status" class="fine" role="status">Downloads <span id="size">about 125 MB</span> the first time.</p>
+  <section id="notes" aria-labelledby="notes-title" hidden>
+    <h2 id="notes-title">What she’s been doing</h2>
+    <p>She also wakes up on GitHub to work on her own project. These are her own notes.</p>
+    <dl>
+      <dt>Woke up</dt><dd id="n-woke"></dd>
+      <dt>Did</dt><dd id="n-did"></dd>
+      <dt>It went</dt><dd><span id="n-went"></span> <a id="n-run" hidden>See the run</a></dd>
+      <dt id="n-asking-label">Asking</dt><dd id="n-asking"></dd>
+      <dt>Her timer</dt><dd id="n-timer"></dd>
+    </dl>
+    <details id="n-earlier"><summary>Earlier wake-ups</summary><ul></ul></details>
+  </section>
 </main>
 
 <div id="room" hidden>
@@ -82,14 +109,33 @@ form p { margin: .5rem 0 0; color: var(--soft); font-size: .9375rem; line-height
 </div>
 
 <script type="module">
+import { read } from "./notes.js";
 const $ = id => document.getElementById(id);
 const base = "model/";
 const STARTS = ["Who are you?", "What is PARENA?", "What should I do next?", "Tell me a story"];
-let worker, turns = [], live = null, writing = false, asked = 0;
+let worker, turns = [], live = null, writing = false, asked = 0, notes = null;
 
 // Smallest module that uses SIMD: older browsers can't run her, and should hear it before a 125 MB download.
 const simd = WebAssembly.validate?.(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));
 fetch(base + "model.json").then(r => r.json()).then(m => $("size").textContent = `${Math.round(m.bytes / 1e6)} MB`).catch(() => {});
+
+// Her notes. If GitHub can't be reached the section stays away: the chat doesn't need it.
+async function showNotes() {
+  notes = await read().catch(() => notes); if (!notes) return;
+  $("n-woke").textContent = notes.woke; $("n-woke").title = new Date(notes.at).toLocaleString();
+  $("n-did").textContent = notes.did; $("n-timer").textContent = notes.timer;
+  $("n-went").textContent = notes.went; $("n-went").parentNode.className = notes.ok ? "" : "bad";
+  $("n-run").hidden = !notes.run; if (notes.run) $("n-run").href = notes.run;
+  $("n-asking").textContent = notes.asking; $("n-asking").hidden = $("n-asking-label").hidden = !notes.asking;
+  $("n-earlier").hidden = !notes.earlier.length;
+  $("n-earlier").querySelector("ul").replaceChildren(...notes.earlier.map(e => {
+    const li = document.createElement("li"), when = document.createElement("span");
+    when.textContent = `${sentenceCase(e.ago)}, ${e.by}`; when.title = new Date(e.at).toLocaleString(); li.append(when, e.did); return li;
+  }));
+  $("notes").hidden = false;
+}
+const sentenceCase = s => s[0].toUpperCase() + s.slice(1);
+showNotes(); document.addEventListener("visibilitychange", () => { if (!document.hidden) showNotes(); });
 
 function trouble(text) {
   $("status").textContent = text; $("intro").hidden = false;
@@ -132,6 +178,16 @@ function fresh() {
   asked++; turns = []; live = null; $("log").replaceChildren(); state(false);
   line("emily", "I’m awake. What’s on your mind?");
   const box = document.createElement("div"); box.id = "starts";
+  if (notes) {                                     // told from her notes, word for word, not by the model
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "What did you do last?";
+    b.onclick = async () => {
+      b.remove(); await showNotes();
+      const said = [["you", b.textContent], ["emily", notes.herself], ["fine", "Read from her notes on GitHub, so she didn’t make this up."]];
+      for (const [who, text] of said) box.before(line(who, text));
+      follow();
+    };
+    box.append(b);
+  }
   for (const s of STARTS) { const b = document.createElement("button"); b.type = "button"; b.textContent = s; b.onclick = () => ask(s); box.append(b); }
   $("log").append(box);
 }
