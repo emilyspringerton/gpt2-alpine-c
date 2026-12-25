@@ -1,0 +1,42 @@
+# Publishes Emily's chat (web/) to GitHub Pages. She runs in the visitor's browser: no server.
+# Needs Settings > Pages > Source = "GitHub Actions" once. Free: public repo, standard runner.
+name: Chat page
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'checkpoint-emily-chat/**', 'scripts/export_web.py', '.github/workflows/chat-page.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch only the chat model
+        run: git lfs pull --include "checkpoint-emily-chat/model.safetensors"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld
+          python3 -m pip install --quiet --break-system-packages numpy
+      - name: Build the site
+        run: bash web/pack.sh checkpoint-emily-chat
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+      - id: deploy
+        uses: actions/deploy-pages@v4

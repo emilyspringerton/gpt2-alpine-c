@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Emily</title>
+<meta name="description" content="Talk with Emily, a small language model that runs on your own device.">
+<meta name="theme-color" content="#f3ede2">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f8f3ea' stroke='%23b89b62'/%3E%3Ctext x='16' y='24' font-family='Georgia,serif' font-size='24' text-anchor='middle' fill='%233f3a34'%3EE%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="fonts/cormorant-garamond-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Cormorant; font-weight: 600; font-display: block; src: url(fonts/cormorant-garamond-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Spectral; font-weight: 400; font-display: swap; src: url(fonts/spectral-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Spectral; font-weight: 500; font-display: swap; src: url(fonts/spectral-latin-500-normal.woff2) format("woff2"); }
+/* House style: IDUNA/docs/IDUNA_STYLE_GUIDE.md. Gold is structure, rose is consent, light only. */
+:root { --bg: #f3ede2; --panel: #f8f3ea; --gold: #b89b62; --ink: #3f3a34; --soft: #6f6860; --rose: #a4596a; --rose-hover: #8f4a5a; color-scheme: light; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 400 1.1875rem/1.6 Spectral, Georgia, serif; -webkit-text-size-adjust: 100%; }
+button, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 5px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* Asleep and waking */
+#gate { min-height: 100%; display: grid; place-content: center; justify-items: center; text-align: center; padding: 2rem 1.5rem; }
+.name { margin: 0; font: 600 clamp(6rem, 31vw, 17rem)/0.95 Cormorant, Georgia, serif; letter-spacing: -0.02em; position: relative; color: transparent; -webkit-text-stroke: 1px var(--gold); padding: 0 .06em .16em; }
+.name span { position: absolute; inset: 0; padding: inherit; color: var(--ink); -webkit-text-stroke: 0; clip-path: inset(calc(100% - var(--awake, 0) * 100%) 0 0 0); }
+#gate p { max-width: 30rem; margin: 1.25rem 0 0; }
+#gate p.fine { color: var(--soft); font-size: 1rem; }
+#wake { margin-top: 2rem; padding: .7rem 1.6rem; min-height: 48px; background: var(--rose); border: 1px solid var(--rose); color: #fff; font-weight: 500; transition: background-color 160ms; }
+#wake:hover { background: var(--rose-hover); }
+#wake.gone { visibility: hidden; }
+#status { min-height: 1.6em; font-variant-numeric: tabular-nums; }
+
+/* Awake */
+#room { height: 100%; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+header { border-bottom: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); padding: .5rem max(1.25rem, calc(50% - 21rem)); display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+header h1 { margin: 0; font: 600 2rem/1.2 Cormorant, Georgia, serif; }
+header button { background: none; border: 0; color: var(--soft); font-size: 1rem; padding: .5rem 0 .5rem .75rem; text-decoration: underline; text-underline-offset: .2em; text-decoration-color: var(--gold); }
+header button:hover { color: var(--ink); }
+#log { overflow-y: auto; padding: 1.75rem max(1.25rem, calc(50% - 21rem)) 1rem; overscroll-behavior: contain; }
+#log p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.you { color: var(--soft); text-align: right; margin: 0 0 .75rem 18% !important; }
+.emily { font-size: 1.3125rem; line-height: 1.55; margin: 0 8% 2rem 0 !important; }
+.emily.writing::after { content: ""; display: inline-block; width: .09em; height: 1em; vertical-align: -.14em; margin-left: .08em; background: var(--gold); animation: pen 1s steps(2) infinite; }
+.emily.trouble { font-size: 1.0625rem; color: var(--rose-hover); }
+@keyframes pen { 50% { opacity: 0; } }
+#starts { display: flex; flex-wrap: wrap; gap: .625rem; margin-top: 1.5rem; }
+#starts button { background: var(--panel); border: 1px solid color-mix(in srgb, var(--gold) 72%, white); padding: .45rem .9rem; min-height: 44px; font-size: 1.0625rem; transition: border-color 160ms; }
+#starts button:hover { border-color: var(--gold); }
+form { padding: .75rem max(1.25rem, calc(50% - 21rem)) calc(.75rem + env(safe-area-inset-bottom)); }
+.write { display: flex; align-items: flex-end; background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; }
+.write:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+textarea { flex: 1; min-width: 0; resize: none; border: 0; background: none; padding: .7rem 0 .7rem 1rem; line-height: 1.45; max-height: 9.5rem; outline: none; }
+textarea::placeholder { color: var(--soft); opacity: 1; }
+.write button { margin: 5px; min-height: 44px; padding: 0 1.1rem; background: none; border: 1px solid var(--gold); transition: background-color 160ms; }
+.write button:hover { background: color-mix(in srgb, var(--gold) 22%, transparent); }
+.write button:disabled { border-color: transparent; color: #746d64; background: none; cursor: default; }
+form p { margin: .5rem 0 0; color: var(--soft); font-size: .9375rem; line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { .emily.writing::after { animation: none; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main id="gate">
+  <h1 class="name" aria-label="Emily">Emily<span aria-hidden="true">Emily</span></h1>
+  <p id="intro">She’s a small language model, and she’s asleep. Wake her and she’ll run on your own device.</p>
+  <button id="wake" type="button">Wake Emily</button>
+  <p id="status" class="fine" role="status">Downloads <span id="size">about 125 MB</span> the first time.</p>
+</main>
+
+<div id="room" hidden>
+  <header><h1>Emily</h1><button id="fresh" type="button">New chat</button></header>
+  <div id="log" role="log" aria-live="polite" aria-busy="false" tabindex="0" aria-label="Conversation"></div>
+  <form id="form">
+    <div class="write">
+      <textarea id="box" rows="1" maxlength="800" aria-label="Message to Emily" placeholder="Say something" enterkeyhint="send" autocomplete="off"></textarea>
+      <button id="send" disabled>Send</button>
+    </div>
+    <p>She makes things up, so check anything that matters. What you type stays on this device.</p>
+  </form>
+</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const base = "model/";
+const STARTS = ["Who are you?", "What is PARENA?", "What should I do next?", "Tell me a story"];
+let worker, turns = [], live = null, writing = false, asked = 0;
+
+// Smallest module that uses SIMD: older browsers can't run her, and should hear it before a 125 MB download.
+const simd = WebAssembly.validate?.(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));
+fetch(base + "model.json").then(r => r.json()).then(m => $("size").textContent = `${Math.round(m.bytes / 1e6)} MB`).catch(() => {});
+
+function trouble(text) {
+  $("status").textContent = text; $("intro").hidden = false;
+  $("wake").classList.remove("gone"); $("wake").textContent = "Try again";
+  document.documentElement.style.setProperty("--awake", 0);
+  worker?.terminate(); worker = null;
+}
+
+$("wake").onclick = () => {
+  if (!simd) return trouble("This browser is too old to run her. Update it, or open this page in a newer one.");
+  $("wake").classList.add("gone"); $("status").textContent = "Waking her up.";
+  worker = new Worker("worker.js", { type: "module" });
+  worker.onerror = () => fail("Emily stopped unexpectedly. Close other tabs to free some memory, then reload this page.");
+  worker.onmessage = ({ data }) => (data.id && data.id !== asked) || ({
+    progress: () => {
+      document.documentElement.style.setProperty("--awake", data.value.toFixed(3));
+      $("status").textContent = `${Math.floor(data.value * 100)}% awake`;
+    },
+    ready: open, text: () => add(data.text), done: finish,
+    error: () => fail($("room").hidden ? `She couldn't wake up. ${data.message} Check your connection and try again.` : data.message),
+  })[data.type]?.();
+  worker.postMessage({ type: "load", base });
+};
+
+function fail(text) {
+  if ($("room").hidden) return trouble(text);
+  live ??= line("emily"); live.classList.add("trouble"); live.textContent = text;
+  turns.pop(); live.classList.remove("writing"); live = null; state(false);
+}
+
+function open() { $("gate").hidden = true; $("room").hidden = false; fresh(); if (matchMedia("(hover: hover)").matches) $("box").focus(); }
+
+function line(who, text = "") {
+  const p = document.createElement("p"); p.className = who; p.textContent = text; $("log").append(p); return p;
+}
+const follow = () => { const l = $("log"); if (l.scrollHeight - l.scrollTop - l.clientHeight < 120) l.scrollTop = l.scrollHeight; };
+
+function fresh() {
+  if (writing) worker.postMessage({ type: "stop" });
+  asked++; turns = []; live = null; $("log").replaceChildren(); state(false);
+  line("emily", "I’m awake. What’s on your mind?");
+  const box = document.createElement("div"); box.id = "starts";
+  for (const s of STARTS) { const b = document.createElement("button"); b.type = "button"; b.textContent = s; b.onclick = () => ask(s); box.append(b); }
+  $("log").append(box);
+}
+$("fresh").onclick = fresh;
+
+function state(on) {
+  writing = on; $("log").setAttribute("aria-busy", on);
+  $("send").textContent = on ? "Stop" : "Send"; $("send").disabled = !on && !$("box").value.trim();
+}
+function ask(text) {
+  text = text.trim(); if (!text || writing || !worker) return;
+  $("starts")?.remove(); line("you", text); live = line("emily"); live.classList.add("writing");
+  turns.push({ you: text, emily: "" }); state(true); $("log").scrollTop = $("log").scrollHeight;
+  worker.postMessage({ type: "ask", id: ++asked, turns });
+}
+function add(text) {
+  if (!live) return;
+  const t = turns.at(-1); t.emily = (t.emily + text).trimStart(); live.textContent = t.emily; follow();
+}
+function finish() {
+  if (live) {
+    const t = turns.at(-1); t.emily = t.emily.trimEnd() || "I lost my words there. Try asking another way.";
+    live.textContent = t.emily; live.classList.remove("writing"); live = null; follow();
+  }
+  state(false);
+}
+
+const box = $("box");
+box.oninput = () => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; if (!writing) $("send").disabled = !box.value.trim(); };
+box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!writing) $("form").requestSubmit(); } };
+$("form").onsubmit = e => {
+  e.preventDefault();
+  if (writing) return worker.postMessage({ type: "stop" });
+  const t = box.value; box.value = ""; box.oninput(); ask(t);
+};
+</script>
+</body>
+</html>

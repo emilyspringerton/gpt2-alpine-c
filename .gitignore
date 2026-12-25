@@ -12,6 +12,7 @@ downloads/
 # Intermediate training checkpoints (not the final fine-tune)
 checkpoint-*/
 !checkpoint-emily-ft/
+!checkpoint-emily-chat/
 
 # Training run logs
 var/train-*.log
@@ -20,3 +21,6 @@ var/train-*.log
 var/emily-corpus.jsonl
 var/snapshots/
 weights/emily-ft-20260623.bin
+
+# Built chat site (web/pack.sh)
+web/dist/

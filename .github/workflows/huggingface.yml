@@ -1,0 +1,39 @@
+# Uploads Emily's models to Hugging Face. Runs only when someone presses "Run workflow".
+# Needs one repository secret, HF_TOKEN: a Hugging Face access token with write permission.
+name: Publish to Hugging Face
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Model name on your Hugging Face account
+        default: emily-gpt2
+      private:
+        description: Keep it private
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the token is there
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          [ -n "$HF_TOKEN" ] || { echo "::error::Add a secret named HF_TOKEN first: Settings > Secrets and variables > Actions."; exit 1; }
+      - name: Fetch the models
+        run: git lfs pull --include "checkpoint-emily-chat/model.safetensors,checkpoint-emily-ft/model.safetensors"
+      - name: Upload
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODEL_NAME: ${{ inputs.name }}
+          PRIVATE: ${{ inputs.private }}
+        run: |
+          python3 -m pip install --quiet --break-system-packages huggingface_hub
+          python3 scripts/publish_hf.py

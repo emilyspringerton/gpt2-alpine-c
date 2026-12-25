@@ -15,6 +15,10 @@ Usage:
         --max-records 1000000 --output corpus.jsonl
     python3 scripts/train_cpu.py --corpus corpus.jsonl --work-dir run/ --output checkpoint-emily-ft
 Run the same command again to resume from the last save in --work-dir.
+
+Chat tuning (scripts/chat_dataset.py builds the corpus), starting from the document model:
+    python3 scripts/train_cpu.py --chat --init checkpoint-emily-ft --corpus chat.jsonl \\
+        --work-dir run-chat/ --output checkpoint-emily-chat --epochs 2 --lr 5e-5 --batch 8 --accum 1
 """
 import argparse, hashlib, json, math, os, random, time
 from pathlib import Path
@@ -64,6 +68,25 @@ def held_out(r, frac):
     return int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF < frac
 
 
+def chat_ids(tok, turns):
+    """Token ids and a 0/1 list marking Emily's side, the only part the loss sees.
+    web/worker.js lays out live chats the same way: change both together."""
+    ids, mask = [], []
+    for i, (you, emily) in enumerate(turns):
+        a = tok(("\n" if i else "") + f"You: {you}\nEmily:")["input_ids"]
+        b = tok(f" {emily}")["input_ids"] + [EOS]
+        ids += a + b; mask += [0] * len(a) + [1] * len(b)
+    return ids, mask
+
+
+def chat_loss(m, batch):
+    """batch: list of (ids, mask). Pads on the right; padding is never scored."""
+    n = max(len(i) for i, _ in batch)
+    x = torch.tensor([i + [EOS] * (n - len(i)) for i, _ in batch])
+    k = torch.tensor([k + [0] * (n - len(k)) for _, k in batch])[:, 1:].flatten().bool()
+    return F.cross_entropy(logits(m, x[:, :-1]).float().flatten(0, 1)[k], x[:, 1:].flatten()[k])
+
+
 def logits(m, x):
     with torch.autocast("cpu", torch.bfloat16):
         return m.lm_head(m.transformer(x).last_hidden_state)
@@ -73,6 +96,9 @@ def logits(m, x):
 def evaluate(m, windows):
     m.eval(); tot = n = 0
     for w in windows:
+        if isinstance(w, tuple):
+            k = sum(w[1]); tot += chat_loss(m, [w]).item() * k; n += k
+            continue
         x = torch.tensor(w)[None]
         tot += F.cross_entropy(logits(m, x[:, :-1]).float()[0], x[0, 1:], reduction="sum").item()
         n += len(w) - 1
@@ -88,6 +114,7 @@ def main():
     ap.add_argument("--batch", type=int, default=2); ap.add_argument("--accum", type=int, default=2)
     ap.add_argument("--length", type=int, default=512); ap.add_argument("--warmup", type=int, default=50)
     ap.add_argument("--eval-frac", type=float, default=0.08); ap.add_argument("--eval-every", type=int, default=100)
+    ap.add_argument("--chat", action="store_true"); ap.add_argument("--init", help="checkpoint directory to start from (default: base GPT-2)")
     ap.add_argument("--quick-eval-windows", type=int, default=40); ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
     work = Path(a.work_dir); work.mkdir(parents=True, exist_ok=True)
@@ -95,25 +122,33 @@ def main():
     tok = GPT2TokenizerFast.from_pretrained(tokdir)
 
     recs = [json.loads(l) for l in open(a.corpus, encoding="utf8") if l.strip()]
+    if a.chat:
+        for r in recs:
+            r["text"] = json.dumps(r["turns"]); r["_source"] = "apple-like: split by record " + r["text"][:200]
     ev = [r for r in recs if held_out(r, a.eval_frac)]
     tr = [r for r in recs if not held_out(r, a.eval_frac)]
     random.Random(a.seed).shuffle(tr); random.Random(a.seed).shuffle(ev)
-    stream = []
-    for r in tr:
-        stream += tok(text_of(r))["input_ids"] + [EOS]
-    L = a.length
-    blocks = [stream[i:i + L + 1] for i in range(0, len(stream) - L - 1, L)]
-    windows = []
-    for r in ev:
-        ids = tok(text_of(r))["input_ids"]
-        windows += [w for w in (ids[i:i + L + 1] for i in range(0, len(ids), L)) if len(w) > 16]
+    L, stream, windows = a.length, [], []
+    if a.chat:
+        def chats(rs):
+            return [(i[:L], k[:L]) for i, k in (chat_ids(tok, r["turns"]) for r in rs) if any(k[1:L])]
+        blocks, windows = chats(tr), chats(ev)
+        stream = [t for i, _ in blocks for t in i]
+    else:
+        for r in tr:
+            stream += tok(text_of(r))["input_ids"] + [EOS]
+        blocks = [stream[i:i + L + 1] for i in range(0, len(stream) - L - 1, L)]
+        for r in ev:
+            ids = tok(text_of(r))["input_ids"]
+            windows += [w for w in (ids[i:i + L + 1] for i in range(0, len(ids), L)) if len(w) > 16]
     quick = windows[:a.quick_eval_windows]
     per_step = a.batch * a.accum
     total = int(len(blocks) * a.epochs) // per_step
     print(f"train: {len(tr)} records, {len(stream)} tokens, {total} steps | held out: {len(ev)} records from "
-          f"{len({r.get('_source') for r in ev})} sources, {sum(map(len, windows))} tokens", flush=True)
+          f"{len({r.get('_source') for r in ev})} sources, {sum(len(w[0]) if a.chat else len(w) for w in windows)} tokens", flush=True)
 
-    m = load_base_from_bin(REPO / "weights/model.bin", tokdir); m.train()
+    m = GPT2LMHeadModel.from_pretrained(a.init, dtype=torch.float32) if a.init else load_base_from_bin(REPO / "weights/model.bin", tokdir)
+    m.train()
     for mod in m.modules():   # dropout costs a third of the runtime here; one epoch + held-out checks instead
         if isinstance(mod, torch.nn.Dropout): mod.p = 0.0
     decay = [p for p in m.parameters() if p.dim() > 1]; rest = [p for p in m.parameters() if p.dim() <= 1]
@@ -127,7 +162,7 @@ def main():
     else:
         b = evaluate(m, windows); state["base_full"] = b
         state["log"].append({"step": 0, "quick": evaluate(m, quick)})
-        print(f"base GPT-2 held-out: loss {b:.4f} perplexity {math.exp(b):.1f} (quick {state['log'][0]['quick']:.4f})", flush=True)
+        print(f"start held-out: loss {b:.4f} perplexity {math.exp(b):.1f} (quick {state['log'][0]['quick']:.4f})", flush=True)
 
     order = [i for e in range(math.ceil(a.epochs)) for i in random.Random(a.seed + e).sample(range(len(blocks)), len(blocks))]
     t0, start, run = time.time(), state["step"], 0.0
@@ -136,8 +171,12 @@ def main():
         for g in opt.param_groups: g["lr"] = lr
         for k in range(a.accum):
             at = step * per_step + k * a.batch
-            x = torch.tensor([blocks[i] for i in order[at:at + a.batch]])
-            loss = F.cross_entropy(logits(m, x[:, :-1]).float().flatten(0, 1), x[:, 1:].flatten())
+            rows = [blocks[i] for i in order[at:at + a.batch]]
+            if a.chat:
+                loss = chat_loss(m, rows)
+            else:
+                x = torch.tensor(rows)
+                loss = F.cross_entropy(logits(m, x[:, :-1]).float().flatten(0, 1), x[:, 1:].flatten())
             (loss / a.accum).backward(); run += loss.item() / a.accum
         torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0); opt.step(); opt.zero_grad()
         s = step + 1
@@ -157,7 +196,7 @@ def main():
     print(f"BEST step {state['best_step']}: held-out loss {f:.4f} perplexity {math.exp(f):.1f} | base {b:.4f} / {math.exp(b):.1f}", flush=True)
     m.to(torch.bfloat16).save_pretrained(a.output); tok.save_pretrained(a.output)
     json.dump({"base_loss": b, "ft_loss": f, "base_ppl": math.exp(b), "ft_ppl": math.exp(f), "best_step": state["best_step"],
-               "steps": total, "train_tokens": len(stream), "heldout_tokens": sum(map(len, windows)), "args": vars(a),
+               "steps": total, "train_tokens": len(stream), "heldout_tokens": sum(len(w[0]) if a.chat else len(w) for w in windows), "args": vars(a),
                "log": state["log"]}, open(work / "result.json", "w"), indent=1)
     print("saved", a.output, flush=True)
 

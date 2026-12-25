@@ -2,6 +2,9 @@
 
 ## 2026-12-25
 
+- feat(web): Emily's chat for GitHub Pages, running entirely in the visitor's browser. `web/emily_web.c` is this repo's GPT-2 maths rebuilt for wasm (int8 weights, SIMD, key/value cache; 12 KB, no imports), `web/emily.js` the tokenizer and sampler, `web/index.html` the page. ~30 tokens/s in Node on one core here; top token matches PyTorch on 4/4 test prompts (`node web/test.mjs`). Tested in desktop Chrome at phone size, not yet on a real phone. Published by `.github/workflows/chat-page.yml` once Pages is turned on.
+- feat(training): `scripts/chat_dataset.py` builds chats from finished backlog items, the golden docs index and hand-written small talk (emails, IPs, keys and links removed); `train_cpu.py --chat` learns only Emily's side.
+- feat(publish): `.github/workflows/huggingface.yml` uploads the models to Hugging Face when someone runs it; needs the `HF_TOKEN` secret. Not run yet. (sess-20261225-1231-bcf1ed43)
 - feat(training): `scripts/train_cpu.py` — full (not LoRA) GPT-2 fine-tune on CPU with bf16, resumable, evaluated on whole held-out documents. About 480 tokens/s on a 2-core AMX Xeon, 5 GB RAM. Tested end to end on a 120-record sample. (sess-20261225-1231-bcf1ed43)
 - fix(engine): `softmax_inplace` summed the exponentials but never applied them, so every attention weight in the C engine was wrong and generation was gibberish. Greedy output now matches PyTorch token for token (4/4 runs: 2 prompts x base and emily-ft, 12 tokens each).
 - fix(tokenizer): `tokenizer.bin` numbered the 256 single-byte tokens by byte value instead of GPT-2's own IDs, so punctuation, newlines and lone characters reached the model as the wrong tokens. The builder now writes GPT-2's IDs; `gpt2_encode` also does GPT-2's pre-token split. Matches HuggingFace on 900/900 lines of EMILY/PARENA docs. **`tokenizer.bin` changed: use it with a binary built from this commit or later.**
